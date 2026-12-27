@@ -1,6 +1,12 @@
 # UniversTech
 
+[![CI](https://github.com/Ashraf1902/UniversTech/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Ashraf1902/UniversTech/actions/workflows/ci.yml)
+
 > _Campus, elevated._ — An animated, super-hero styled e-learning & university management platform for students, professors, and university administrators.
+
+**Status:** the roadmap is complete through its release stage. The React app is live on Vercel at
+<https://universtech.vercel.app>, and the API behind the same origin answers at `/api/health`. For local
+work the whole stack runs from this repo with Docker Compose.
 
 UniversTech runs an entire campus experience in one place: course catalogs and registration, paid course access, lectures and quizzes, attendance, grades and GPA reports, schedules with room/conflict checks, events with audience targeting, notifications, bulk CSV import, reporting, and multi-role administration with granular role-based permissions.
 
@@ -8,10 +14,11 @@ It is built as **two decoupled applications** that talk over a JSON REST API:
 
 | Piece | Location | Stack |
 | --- | --- | --- |
-| **Frontend (SPA)** | `D:\UniversTech\front-end` | React 18 + Vite 5 + React Router 6 |
-| **Backend (API)** | `D:\UniversTech\univers-tech.pro\univers-tech.pro` | Laravel 13 · PHP 8.4 · Sanctum · MySQL 8 (Postgres on Render) |
+| **Frontend (SPA)** | `front-end` | React 18 + Vite 5 + React Router 6 |
+| **Backend (API)** | `univers-tech.pro/univers-tech.pro` | Laravel 13 · PHP 8.4 · Sanctum · MySQL 8 (Postgres in production) |
 
-> The repository root is `D:\UniversTech`. The Laravel app lives one level down in the nested `univers-tech.pro\univers-tech.pro` folder, and the React app is the sibling `front-end` folder.
+> The repository root holds both apps: the Laravel API in the nested `univers-tech.pro/univers-tech.pro`
+> folder, and the React app in the sibling `front-end` folder.
 
 ---
 
@@ -40,6 +47,7 @@ It is built as **two decoupled applications** that talk over a JSON REST API:
 - [Key commands](#key-commands)
 - [Testing](#testing)
 - [Known caveats & gotchas](#known-caveats--gotchas)
+- [Where each piece runs](#where-each-piece-runs)
 - [Follow-ups](#follow-ups)
 
 ---
@@ -185,7 +193,7 @@ Three auth realms, each with its own login/logout flow and Sanctum tokens:
 
 - Stored via the **`files`** disk: root `base_path('public_html/uploads')`, public URL `/uploads`.
 - UUID filenames; folders per entity (`events/`, `images/…`, `lectures/`, ...).
-- **Quirk**: the disk root is `public_html/uploads` while the dev server docroot is `public`. Fix locally with a directory junction: `mklink /J public\uploads public_html\uploads`.
+- **Quirk**: the disk root is `public_html/uploads` while the dev server docroot is `public`, so `public/uploads` must point at the same files (the Compose stack mounts it as a shared volume).
 
 ### Internationalization (i18n)
 
@@ -277,40 +285,49 @@ Runtime policy values live in the `settings` table and fall back to `config/enro
 
 ## Getting started
 
-### Prerequisites
+### Quick start with Docker Compose
 
-- **PHP ≥ 8.4** with the usual Laravel extensions.
-- **Composer**, **Node.js (npm)**.
-- **MySQL 8** (local dev); Postgres for the Render target.
-
-### Backend setup
+The whole stack — MySQL, the Laravel API behind nginx, and the built React SPA — runs from the single
+Compose file at the repo root:
 
 ```bash
-cd D:\UniversTech\univers-tech.pro\univers-tech.pro
+cp .env.example .env        # Compose variables; the defaults work for local use
+docker compose up -d --build
+```
+
+- App: <http://localhost:8080> — the frontend nginx proxies `/api`, `/sanctum`, `/uploads` and `/storage` to the API container
+- API health: <http://localhost:8080/api/health>
+- MySQL from the host: `127.0.0.1:3307` (change with `DB_PORT`)
+- Migrate and seed inside the API container: `docker compose exec backend php artisan migrate --seed`
+- Stop: `docker compose down`; also drop the database volume with `docker compose down -v`
+
+### Without Docker
+
+Prerequisites: **PHP ≥ 8.4** with the usual Laravel extensions, **Composer**, **Node.js (npm)**, and
+**MySQL 8**.
+
+Backend:
+
+```bash
+cd univers-tech.pro/univers-tech.pro
 composer install
-copy .env.example .env
+cp .env.example .env
 php artisan key:generate
-# configure .env: APP_URL, FRONTEND_URL, DB_* , MAIL_* , PAYMENT_*
+# configure .env: APP_URL, FRONTEND_URL, DB_*, MAIL_*, PAYMENT_*
 php artisan migrate
 php artisan db:seed          # optional: coherent demo dataset
 php artisan serve            # → http://127.0.0.1:8000
 ```
 
-> The dev backend is commonly launched as `php -S 127.0.0.1:8000 -t public` inside the project so `/uploads/*` resolves through the `public/uploads` junction.
-
-### Frontend setup
+Frontend, in a second terminal:
 
 ```bash
-cd D:\UniversTech\front-end
+cd front-end
 npm install
 npm run dev                  # → http://localhost:5173 (proxies /api → 127.0.0.1:8000)
 ```
 
-### Required services
-
-1. MySQL running (default DB `univars_tech`).
-2. Backend API on `127.0.0.1:8000`.
-3. Vite dev server on `localhost:5173`; open `http://localhost:5173/login`.
+Open <http://localhost:5173/login>.
 
 ---
 
@@ -336,7 +353,7 @@ The seed covers every new feature: courses with prerequisites and capacity, a ro
 ## Project structure
 
 ```
-D:\UniversTech
+.                                    # repository root
 ├── front-end                          # React SPA
 │   ├── vite.config.js                 # dev proxy /api → 127.0.0.1:8000
 │   └── src
@@ -385,36 +402,42 @@ D:\UniversTech
 | Run tests | `php vendor/phpunit/phpunit/phpunit` |
 | Lecture reminders | `php artisan notify:lecture-reminders` |
 | Prune audit log | `php artisan activity:prune` |
-| Fix missing image serving | `cmd /c mklink /J "…\public\uploads" "…\public_html\uploads"` |
 
 ---
 
 ## Testing
 
-- PHPUnit feature tests live under `backend/tests/Feature`. The suite runs against **MySQL** in CI and can run against SQLite locally by overriding `DB_CONNECTION=sqlite` / `DB_DATABASE=…`.
+- PHPUnit feature tests live under `univers-tech.pro/univers-tech.pro/tests/Feature`. The suite runs against **MySQL** in CI and can run against SQLite locally by overriding `DB_CONNECTION=sqlite` / `DB_DATABASE=…`.
 - Coverage includes security (roles/scopes/status/ownership), enrollment rules, grade lifecycle/appeals, rollover, attendance, quizzes, payments, schedules/conflicts, announcements/event targeting, bulk import, and reports.
 
 ---
 
 ## Known caveats & gotchas
 
-1. **Image URLs 404 after upload** — files land in `public_html/uploads` but `-t public` serves from `public/uploads`; keep the `public/uploads` junction.
-2. **Vite is IPv6-bound in this workspace** — always use `http://localhost:5173`, not `127.0.0.1:5173`.
+1. **Uploads** — files are written to `public/uploads`; the Compose setup keeps them on a named volume so they survive a rebuild.
+2. **Vite dev server** — open `http://localhost:5173`, not `127.0.0.1:5173`.
 3. **i18n interpolation** — `t(key, vars)` only substitutes `{word}` placeholders; it cannot embed JSX.
-4. **Windows PowerShell + JSON payloads** — use `[IO.File]::WriteAllText`; `Set-Content -Encoding UTF8` adds a BOM that breaks Laravel JSON parsing.
-5. **CP1252 consoles** — printing Arabic from PowerShell/Python needs `encode('unicode_escape')`.
-6. **`AttendaceProfessorController`** keeps its original (misspelled) class name for route backward-compatibility.
-7. **Validation status code** — the codebase uses **422** (see [API conventions](#api-conventions)).
+4. **`AttendaceProfessorController`** keeps its original (misspelled) class name for route backward-compatibility.
+5. **Validation status code** — the codebase uses **422** (see [API conventions](#api-conventions)).
 
 ---
 
+## Where each piece runs
+
+| Piece | Where |
+| --- | --- |
+| React SPA | Vercel — <https://universtech.vercel.app> |
+| API | Behind the same origin's `/api` rewrite; health at <https://universtech.vercel.app/api/health>. The backend host and its runbook are in [`docs/PHASE4-RUNBOOK.md`](docs/PHASE4-RUNBOOK.md). |
+| Database | Postgres in production; MySQL 8 in Compose and for local work |
+| Local development | Docker Compose in this repo, or the manual steps above |
+| CI | GitHub Actions — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+
 ## Follow-ups
 
-Deferred / noticed, deliberately **not** part of the completed roadmap:
+Deferred or noticed, deliberately **not** part of the completed roadmap:
 
 - Change requests to alter the validation status code — kept **422**.
 - Split the remaining larger page modules; further extract shared admin components.
-- Token storage / cookie-auth migration, containerization, CI pipeline definition.
+- Token storage / cookie-auth migration.
 - Real Stripe integration (demo mode is the default).
-- Backend hosting/deployment (Render/other) — separate decision.
 - Progressive table alignment in dense tables uses physical `text-align: right` for action columns (consistent across the app); revisit if stricter logical-property RTL alignment is desired.
