@@ -31,7 +31,7 @@ Non-secret settings already live in `app.yaml` and need no dashboard entry: `APP
 Never deploy the dev folder. Build from a clean clone of the release branch (this also guarantees no `.env`, no `vendor/` leftovers, no local uploads).
 
 ```powershell
-PS> git clone --branch stage-14-release-blockers --single-branch D:\UniversTech C:\Temp\ut-phase4-build
+PS> git clone --branch stage-14-release-blockers --single-branch <repo-url> ut-phase4-build
 PS> Set-Location C:\Temp\ut-phase4-build\univers-tech.pro\univers-tech.pro
 PS> composer install --no-dev --optimize-autoloader
 ```
